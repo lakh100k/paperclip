@@ -1,4 +1,4 @@
-name: Deploy NexaCloud
+﻿name: Deploy NexaCloud
 on:
   push:
     branches: [master]
@@ -70,13 +70,17 @@ jobs:
           echo "::error::The app did not start within 5 minutes"; exit 1
       - uses: actions/setup-node@v4
         if: env.NC_SERVER != 'true'
-        with: { node-version: "${{ env.NC_NODE }}" }
+        with: { node-version: "24" }
+      - uses: pnpm/action-setup@v4
+        if: env.NC_SERVER != 'true'
+        with: { version: 9.15.4, run_install: false }
       - name: Install
         if: env.NC_SERVER != 'true'
         run: |
           cd "${NC_ROOT:-.}"
           if [ "$NC_SKIP_INSTALL" = "true" ]; then echo "No install step"; exit 0; fi
           if [ -n "$NC_INSTALL" ]; then bash -c "$NC_INSTALL"
+          elif [ -f pnpm-lock.yaml ]; then pnpm install --no-frozen-lockfile
           elif [ -f package-lock.json ]; then npm ci
           elif [ -f package.json ]; then npm install
           else echo "No package.json: nothing to install"; fi
