@@ -10,6 +10,22 @@ jobs:
     steps:
       - name: Fetch the repository from GitHub
         run: git clone --depth 1 https://github.com/sekkr/paperclip.git app
+      - name: Adapt the image for NexaCloud
+        run: |
+          set -euo pipefail
+          f=app/scripts/docker-entrypoint.sh
+          test -f "$f"
+          # NexaCloud runs the container without CAP_SETUID, so gosu cannot
+          # switch users there. Run the app as the current user instead.
+          python3 - "$f" <<'PY'
+          import sys
+          p = sys.argv[1]
+          s = open(p).read()
+          s = s.replace('exec gosu node "$@"', 'exec "$@"')
+          s = s.replace('exec "$@"\nfi', 'exec "$@"\nfi', 1)
+          open(p, 'w').write(s)
+          PY
+          grep -n 'exec' "$f" | tail -n 5
       - name: Package the source
         run: |
           tar czf source.tgz --exclude=.git -C app .
@@ -25,12 +41,12 @@ jobs:
           echo "upload HTTP $code"; echo "$body"
           id=$(echo "$body" | jq -r '.deploymentId // empty')
           test -n "$id" || exit 1
-          for i in $(seq 1 80); do
+          for i in $(seq 1 170); do
             st=$(curl -sS --max-time 60 "https://app.nexaclouds.online/api/customer/projects/paperclip-fork/server?build=$id" -H "Authorization: Bearer $NEXACLOUD_TOKEN" || true)
             state=$(echo "$st" | jq -r '.state // empty' 2>/dev/null || true)
             echo "state=$state"
-            if [ "$state" = "ready" ]; then echo "$st" | jq -r '.log // empty' | tail -n 80; echo "Live: https://paperclip-fork.nexaclouds.online"; exit 0; fi
-            if [ "$state" = "error" ]; then echo "$st" | jq -r '.log // empty' | tail -n 120; echo "::error::$(echo "$st" | jq -r '.error // "build failed"')"; exit 1; fi
+            if [ "$state" = "ready" ]; then echo "$st" | jq -r '.log // empty' | tail -n 60; echo "Live: https://paperclip-fork.nexaclouds.online"; exit 0; fi
+            if [ "$state" = "error" ]; then echo "$st" | jq -r '.log // empty' | tail -n 80; echo "::error::$(echo "$st" | jq -r '.error // "build failed"')"; exit 1; fi
             sleep 20
           done
           echo "::error::The build did not finish in time"; exit 1
