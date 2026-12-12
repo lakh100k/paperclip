@@ -22,10 +22,25 @@ jobs:
           p = sys.argv[1]
           s = open(p).read()
           s = s.replace('exec gosu node "$@"', 'exec "$@"')
-          s = s.replace('exec "$@"\nfi', 'exec "$@"\nfi', 1)
           open(p, 'w').write(s)
           PY
-          grep -n 'exec' "$f" | tail -n 5
+          # Start the container as node so the app home is writable.
+          d=app/Dockerfile
+          python3 - "$d" <<'PY'
+          import sys
+          p = sys.argv[1]
+          lines = open(p).read().split('\n')
+          out = []
+          in_production = False
+          for line in lines:
+              if line.startswith('FROM ') or line.startswith('FROM\t'):
+                  in_production = line.split()[1] == 'production' or line.strip().endswith('AS production')
+              out.append(line)
+              if in_production and line.startswith('EXPOSE '):
+                  out.append('USER node')
+          open(p, 'w').write('\n'.join(out))
+          PY
+          grep -n 'USER node\|EXPOSE' "$d"
       - name: Package the source
         run: |
           tar czf source.tgz --exclude=.git -C app .
