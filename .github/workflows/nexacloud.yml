@@ -18,11 +18,26 @@ jobs:
         run: pnpm install --no-frozen-lockfile
       - name: Build the UI
         run: pnpm --filter @paperclipai/ui build
-      - name: Upload ui/dist to NexaCloud
+      - name: Upload ui/dist to NexaCloud in chunks
         env:
           NEXACLOUD_TOKEN: ${{ secrets.NEXACLOUD_TOKEN }}
         run: |
+          set -euo pipefail
           cd ui/dist
-          args=(); while IFS= read -r f; do args+=(-F "${f#./}=@$f"); done < <(find . -type f)
-          curl --fail-with-body -sS -X POST "https://app.nexaclouds.online/api/customer/projects/paperclip-fork/upload" \
-            -H "Authorization: Bearer $NEXACLOUD_TOKEN" "${args[@]}"
+          upload() {
+            local -a args=()
+            for f in "$@"; do args+=(-F "${f#./}=@$f"); done
+            curl --fail-with-body -sS -X POST "https://app.nexaclouds.online/api/customer/projects/paperclip-fork/upload" \
+              -H "Authorization: Bearer $NEXACLOUD_TOKEN" "${args[@]}"
+            echo
+          }
+          # The server errors (500) on one huge multipart body, so send the
+          # biggest files first in small batches, then the rest.
+          mapfile -t big < <(find . -type f -printf '%s %p\n' | sort -rn | head -n 8 | cut -d' ' -f2-)
+          upload "${big[@]}"
+          mapfile -t rest < <(find . -type f -printf '%s %p\n' | sort -rn | tail -n +9 | cut -d' ' -f2-)
+          i=0
+          while [ "$i" -lt "${#rest[@]}" ]; do
+            upload "${rest[@]:i:100}"
+            i=$((i + 100))
+          done
