@@ -1,4 +1,4 @@
-﻿name: Deploy NexaCloud
+﻿﻿name: Deploy NexaCloud
 on:
   push:
     branches: [master]
@@ -100,7 +100,7 @@ jobs:
           cd "${NC_ROOT:-.}"
           OIDC=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://app.nexaclouds.online" | jq -r .value)
           out="$NC_OUTPUT"
-          if [ -z "$out" ]; then for d in dist build out public .output/public _site; do if [ -f "$d/index.html" ]; then out="$d"; break; fi; done; fi
+          if [ -z "$out" ]; then for d in ui/dist dist build out public .output/public _site; do if [ -f "$d/index.html" ]; then out="$d"; break; fi; done; fi
           if [ -z "$out" ]; then out="."; fi
           if [ ! -f "$out/index.html" ]; then echo "::error::No index.html in '$out'. Set the Output Directory in NexaCloud > Project > Settings > Build and Deployment."; exit 1; fi
           echo "Publishing $out"
