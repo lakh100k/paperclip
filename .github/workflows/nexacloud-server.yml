@@ -1,0 +1,36 @@
+name: NexaCloud Server Deploy
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Fetch the repository from GitHub
+        run: git clone --depth 1 https://github.com/sekkr/paperclip.git app
+      - name: Package the source
+        run: |
+          tar czf source.tgz --exclude=.git -C app .
+          ls -lh source.tgz
+      - name: Send the source to NexaCloud
+        env:
+          NEXACLOUD_TOKEN: ${{ secrets.NEXACLOUD_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "::add-mask::$NEXACLOUD_TOKEN"
+          res=$(curl -sS -w '\n%{http_code}' -X POST "https://app.nexaclouds.online/api/customer/projects/paperclip-fork/server/upload" -H "Authorization: Bearer $NEXACLOUD_TOKEN" -H "content-type: application/gzip" --data-binary @source.tgz --max-time 600)
+          code=$(echo "$res" | tail -n1); body=$(echo "$res" | sed '$d')
+          echo "upload HTTP $code"; echo "$body"
+          id=$(echo "$body" | jq -r '.deploymentId // empty')
+          test -n "$id" || exit 1
+          for i in $(seq 1 80); do
+            st=$(curl -sS --max-time 60 "https://app.nexaclouds.online/api/customer/projects/paperclip-fork/server?build=$id" -H "Authorization: Bearer $NEXACLOUD_TOKEN" || true)
+            state=$(echo "$st" | jq -r '.state // empty' 2>/dev/null || true)
+            echo "state=$state"
+            if [ "$state" = "ready" ]; then echo "$st" | jq -r '.log // empty' | tail -n 80; echo "Live: https://paperclip-fork.nexaclouds.online"; exit 0; fi
+            if [ "$state" = "error" ]; then echo "$st" | jq -r '.log // empty' | tail -n 120; echo "::error::$(echo "$st" | jq -r '.error // "build failed"')"; exit 1; fi
+            sleep 20
+          done
+          echo "::error::The build did not finish in time"; exit 1
